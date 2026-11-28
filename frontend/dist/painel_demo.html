@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vigia Workflow Demo · Painel Analítico</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>
+    body { background: #0b1120; color: #e2e8f0; font-family: Inter, system-ui, sans-serif; }
+    .glass { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.16); }
+  </style>
+</head>
+<body class="min-h-screen p-6" x-data="vigiaApp()" x-init="init()">
+  <div class="max-w-7xl mx-auto space-y-6">
+    <!-- Header -->
+    <header class="glass rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-3">
+          <h1 class="text-2xl font-bold tracking-tight text-white">Vigia Workflow Demo</h1>
+          <span x-show="staticMode" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+            Modo Estático Offline
+          </span>
+          <span x-show="!staticMode" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            Modo Servidor Demo
+          </span>
+        </div>
+        <p class="text-sm text-slate-400 mt-1">
+          Esteira em disco de 4 estágios · SQLite WAL · Regras puras em Python
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3" x-show="!staticMode">
+        <button
+          @click="executarCenario()"
+          :disabled="carregando"
+          class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-sm font-semibold transition cursor-pointer">
+          <span x-text="carregando ? 'Executando...' : 'Executar Cenário Demo'"></span>
+        </button>
+        <button
+          @click="avancarCiclo()"
+          :disabled="carregando"
+          class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold transition cursor-pointer">
+          Avançar Ciclo (ELABORAR KIT)
+        </button>
+      </div>
+    </header>
+
+    <!-- Mensagem de erro/aviso -->
+    <div x-show="alerta" class="glass rounded-xl p-3 text-sm text-amber-300 border-amber-500/40" x-text="alerta"></div>
+
+    <!-- Contadores por Pasta -->
+    <section class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <template x-for="etapa in ['01_Entrada', '02_Pendencias', '03_Pronto_para_Envio', '04_Concluidos']" :key="etapa">
+        <div class="glass rounded-2xl p-4">
+          <div class="text-xs font-medium uppercase tracking-wider text-slate-400" x-text="etapa"></div>
+          <div class="text-3xl font-bold text-white mt-2" x-text="contagens[etapa] ?? 0"></div>
+        </div>
+      </template>
+    </section>
+
+    <!-- Filtros -->
+    <section class="glass rounded-2xl p-4 flex flex-wrap items-center gap-3">
+      <input
+        type="text"
+        x-model="filtroTexto"
+        placeholder="Filtrar por Site ID, Operadora ou Situação..."
+        class="flex-1 min-w-[220px] bg-slate-900/80 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500" />
+      <select x-model="filtroEtapa" class="bg-slate-900/80 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+        <option value="">Todas as etapas</option>
+        <option value="01_Entrada">01_Entrada</option>
+        <option value="02_Pendencias">02_Pendencias</option>
+        <option value="03_Pronto_para_Envio">03_Pronto_para_Envio</option>
+        <option value="04_Concluidos">04_Concluidos</option>
+      </select>
+    </section>
+
+    <!-- Tabela da Esteira -->
+    <section class="glass rounded-2xl overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-900/90 text-slate-400 text-xs uppercase">
+            <tr>
+              <th class="px-4 py-3">Site ID</th>
+              <th class="px-4 py-3">ID TowerGrid</th>
+              <th class="px-4 py-3">Operadora</th>
+              <th class="px-4 py-3">Etapa</th>
+              <th class="px-4 py-3">Estágio Portal</th>
+              <th class="px-4 py-3">Situação / Regra</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800">
+            <template x-for="site in sitesFiltrados()" :key="site.site_id + site.operadora">
+              <tr class="hover:bg-slate-800/40">
+                <td class="px-4 py-3 font-semibold text-white" x-text="site.site_id"></td>
+                <td class="px-4 py-3 font-mono text-xs text-slate-300" x-text="site.id_towergrid"></td>
+                <td class="px-4 py-3" x-text="site.operadora"></td>
+                <td class="px-4 py-3">
+                  <span class="px-2 py-0.5 rounded-md text-xs font-medium bg-slate-800 text-sky-300" x-text="site.etapa_esteira"></span>
+                </td>
+                <td class="px-4 py-3 text-xs text-slate-300" x-text="site.estagio_portal"></td>
+                <td class="px-4 py-3 text-slate-300" x-text="site.situacao"></td>
+              </tr>
+            </template>
+            <tr x-show="sitesFiltrados().length === 0">
+              <td colspan="6" class="px-4 py-8 text-center text-slate-500">
+                Nenhum site na esteira. Clique em "Executar Cenário Demo" para iniciar.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Terminal de Logs -->
+    <section class="glass rounded-2xl p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider">Terminal de Logs</h2>
+        <span class="text-xs text-slate-500" x-text="logs.length + ' eventos'"></span>
+      </div>
+      <div class="bg-slate-950/90 rounded-xl p-3 max-h-64 overflow-y-auto font-mono text-xs space-y-1">
+        <template x-for="l in logs" :key="l.id">
+          <div class="text-slate-300">
+            <span class="text-slate-500" x-text="l.timestamp"></span>
+            <span class="text-sky-400 font-semibold" x-text="'[' + l.origem + ']'"></span>
+            <span x-text="l.mensagem"></span>
+          </div>
+        </template>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    window.VIGIA_STATIC_DEMO = true;
+    window.VIGIA_STATIC_DATA = {"contagens": {"01_Entrada": 0, "02_Pendencias": 1, "03_Pronto_para_Envio": 1, "04_Concluidos": 4}, "sites": [{"id": 6, "site_id": "SC-ALFA-007", "id_towergrid": "SCSC107", "operadora": "OPERADORA_ALFA", "pasta_atual": "C:\\Users\\VALTEM~1\\AppData\\Local\\Temp\\tmpyjzvukhg\\fila\\04_Concluidos\\SC-ALFA-007", "etapa_esteira": "04_Concluidos", "estagio_portal": "ELABORAR KIT", "pronto_signflow": 1, "marcadores": [".elaborar_kit_conferido.txt", ".esign_envelope.txt"], "situacao": "Concluído (DEFINITIVA)", "dados_energia": {"tipo": "DEFINITIVA", "numero_uc": "Ainda não disponível", "numero_medidor": "Ainda não disponível", "concessionaria": "CELESC", "cedente": null, "justificativa": "Energia Definitiva em nome da Operadora Alfa ('Operadora Alfa S.A.'). UC: Ainda não disponível, Medidor: Ainda não disponível, Concessionária: CELESC."}, "ultima_atualizacao": "2026-11-28 19:19:57"}, {"id": 5, "site_id": "PR-BETA-005", "id_towergrid": "PRCT105", "operadora": "OPERADORA_BETA", "pasta_atual": "C:\\Users\\VALTEM~1\\AppData\\Local\\Temp\\tmpyjzvukhg\\fila\\04_Concluidos\\PR-BETA-005", "etapa_esteira": "04_Concluidos", "estagio_portal": "CONCLUIDO", "pronto_signflow": 1, "marcadores": [".esign_envelope.txt"], "situacao": "NDD gerado e enviado via SignFlow", "dados_energia": {"tipo": "NDD"}, "ultima_atualizacao": "2026-11-28 19:19:56"}, {"id": 4, "site_id": "BA-ALFA-004", "id_towergrid": "BABA104", "operadora": "OPERADORA_ALFA", "pasta_atual": "C:\\Users\\VALTEM~1\\AppData\\Local\\Temp\\tmpyjzvukhg\\fila\\03_Pronto_para_Envio\\BA-ALFA-004", "etapa_esteira": "03_Pronto_para_Envio", "estagio_portal": "REVISAR RFI", "pronto_signflow": 0, "marcadores": [".aguardando_elaborar_kit_signflow_bloqueado.txt"], "situacao": "Retido em 03 (estágio 'REVISAR RFI')", "dados_energia": {"tipo": "DEFINITIVA", "numero_uc": "778899", "numero_medidor": "MED-04", "concessionaria": "COELBA", "cedente": null, "justificativa": "Energia Definitiva em nome da Operadora Alfa ('Operadora Alfa S.A.'). UC: 778899, Medidor: MED-04, Concessionária: COELBA."}, "ultima_atualizacao": "2026-11-28 19:19:56"}, {"id": 3, "site_id": "RJ-ALFA-003", "id_towergrid": "RJRJ103", "operadora": "OPERADORA_ALFA", "pasta_atual": "C:\\Users\\VALTEM~1\\AppData\\Local\\Temp\\tmpyjzvukhg\\fila\\02_Pendencias\\RJ-ALFA-003", "etapa_esteira": "02_Pendencias", "estagio_portal": "PENDENTE_TEMPLATE", "pronto_signflow": 0, "marcadores": [".sem_template_energia.txt"], "situacao": "Template de energia (.xlsx) ausente ou inválido na pasta do site.", "dados_energia": {}, "ultima_atualizacao": "2026-11-28 19:19:56"}, {"id": 2, "site_id": "MG-ALFA-002", "id_towergrid": "MGMG102", "operadora": "OPERADORA_ALFA", "pasta_atual": "C:\\Users\\VALTEM~1\\AppData\\Local\\Temp\\tmpyjzvukhg\\fila\\04_Concluidos\\MG-ALFA-002", "etapa_esteira": "04_Concluidos", "estagio_portal": "VALIDAR KIT", "pronto_signflow": 1, "marcadores": [".elaborar_kit_conferido.txt", ".esign_envelope.txt"], "situacao": "Concluído (PROVISORIA)", "dados_energia": {"tipo": "PROVISORIA", "numero_uc": null, "numero_medidor": "MED-02", "concessionaria": "CEMIG", "cedente": "Construtora Exemplo Ltda", "justificativa": "Titularidade em nome de terceiros ('Construtora Exemplo Ltda'). Classificado como Provisória via Cedente."}, "ultima_atualizacao": "2026-11-28 19:19:56"}, {"id": 1, "site_id": "SP-ALFA-001", "id_towergrid": "SPSP101", "operadora": "OPERADORA_ALFA", "pasta_atual": "C:\\Users\\VALTEM~1\\AppData\\Local\\Temp\\tmpyjzvukhg\\fila\\04_Concluidos\\SP-ALFA-001", "etapa_esteira": "04_Concluidos", "estagio_portal": "ELABORAR KIT", "pronto_signflow": 1, "marcadores": [".elaborar_kit_conferido.txt", ".esign_envelope.txt"], "situacao": "Concluído (DEFINITIVA)", "dados_energia": {"tipo": "DEFINITIVA", "numero_uc": "9001122", "numero_medidor": "MED-01", "concessionaria": "ENEL SP", "cedente": null, "justificativa": "Energia Definitiva em nome da Operadora Alfa ('Operadora Alfa S.A.'). UC: 9001122, Medidor: MED-01, Concessionária: ENEL SP."}, "ultima_atualizacao": "2026-11-28 19:19:56"}], "logs": [{"id": "log_1795893596358_0", "timestamp": "16:19:56", "data_hora": "28/11/2026 16:19:56", "nivel": "INFO", "origem": "DEMO", "operadora": "", "site_id": "", "mensagem": "Iniciando execução do cenário canônico (7 casos).", "extra": {}}, {"id": "log_1795893596377_1", "timestamp": "16:19:56", "data_hora": "28/11/2026 16:19:56", "nivel": "INFO", "origem": "TRIAGEM", "operadora": "OPERADORA_ALFA", "site_id": "", "mensagem": "Guardrail bloqueou 'Re: Site SP01' -> REJEITADO_RESPOSTA_RE_FW", "extra": {}}, {"id": "log_1795893596400_2", "timestamp": "16:19:56", "data_hora": "28/11/2026 16:19:56", "nivel": "INFO", "origem": "TRIAGEM", "operadora": "OPERADORA_ALFA", "site_id": "", "mensagem": "Guardrail bloqueou 'RFI Site SP02' -> REJEITADO_REMETENTE_NAO_ESPECIALISTA", "extra": {}}, {"id": "log_1795893596418_3", "timestamp": "16:19:56", "data_hora": "28/11/2026 16:19:56", "nivel": "INFO", "origem": "TRIAGEM", "operadora": "OPERADORA_GAMA", "site_id": "", "mensagem": "Guardrail bloqueou 'RFI Site CL01' -> DESCARTADO_OPERADORA_GAMA", "extra": {}}, {"id": "log_1795893596553_4", "timestamp": "16:19:56", "data_hora": "28/11/2026 16:19:56", "nivel": "INFO", "origem": "PIPELINE", "operadora": "OPERADORA_ALFA", "site_id": "SP-ALFA-001", "mensagem": "SP-ALFA-001 classificado como DEFINITIVA e concluído.", "extra": {}}, {"id": "log_1795893596658_5", "timestamp": "16:19:56", "data_hora": "28/11/2026 16:19:56", "nivel": "INFO", "origem": "PIPELINE", "operadora": "OPERADORA_ALFA", "site_id": "MG-ALFA-002", "mensagem": "MG-ALFA-002 classificado como PROVISORIA e concluído.", "extra": {}}, {"id": "log_1795893596731_6", "timestamp": "16:19:56", "data_hora": "28/11/2026 16:19:56", "nivel": "AVISO", "origem": "GATEKEEPER", "operadora": "OPERADORA_ALFA", "site_id": "RJ-ALFA-003", "mensagem": "RJ-ALFA-003 bloqueado em 02_Pendencias: sem template .xlsx", "extra": {}}, {"id": "log_1795893596859_7", "timestamp": "16:19:56", "data_hora": "28/11/2026 16:19:56", "nivel": "AVISO", "origem": "ELABORAR_KIT", "operadora": "OPERADORA_ALFA", "site_id": "BA-ALFA-004", "mensagem": "BA-ALFA-004 retido em 03_Pronto_para_Envio (REVISAR RFI).", "extra": {}}, {"id": "log_1795893596948_8", "timestamp": "16:19:56", "data_hora": "28/11/2026 16:19:56", "nivel": "INFO", "origem": "SIGNFLOW", "operadora": "OPERADORA_BETA", "site_id": "PR-BETA-005", "mensagem": "PR-BETA-005 (OPERADORA_BETA) enviado para 04_Concluidos.", "extra": {}}, {"id": "log_1795893597041_9", "timestamp": "16:19:57", "data_hora": "28/11/2026 16:19:57", "nivel": "INFO", "origem": "PIPELINE", "operadora": "OPERADORA_ALFA", "site_id": "SC-ALFA-007", "mensagem": "SC-ALFA-007 classificado como DEFINITIVA e concluído.", "extra": {}}, {"id": "log_1795893597045_10", "timestamp": "16:19:57", "data_hora": "28/11/2026 16:19:57", "nivel": "INFO", "origem": "TRIAGEM", "operadora": "OPERADORA_ALFA", "site_id": "SP-ALFA-001", "mensagem": "Idempotência msg-caso-1 -> ok=False, motivo=DUPLICADO_IDEMPOTENCIA", "extra": {}}]};
+
+    function vigiaApp() {
+      return {
+        staticMode: Boolean(window.VIGIA_STATIC_DEMO),
+        carregando: false,
+        alerta: '',
+        filtroTexto: '',
+        filtroEtapa: '',
+        contagens: { '01_Entrada': 0, '02_Pendencias': 0, '03_Pronto_para_Envio': 0, '04_Concluidos': 0 },
+        sites: [],
+        logs: [],
+
+        async init() {
+          if (this.staticMode && window.VIGIA_STATIC_DATA) {
+            this.contagens = window.VIGIA_STATIC_DATA.contagens || this.contagens;
+            this.sites = window.VIGIA_STATIC_DATA.sites || [];
+            this.logs = window.VIGIA_STATIC_DATA.logs || [];
+            return;
+          }
+          await this.carregarEstado();
+        },
+
+        async carregarEstado() {
+          try {
+            const resp = await fetch('/vigia/estado');
+            const data = await resp.json();
+            this.contagens = data.contagens || this.contagens;
+            this.sites = data.sites || [];
+            this.logs = data.logs || [];
+          } catch (e) {
+            this.alerta = 'Falha ao consultar /vigia/estado.';
+          }
+        },
+
+        async executarCenario() {
+          this.carregando = true;
+          this.alerta = '';
+          try {
+            const resp = await fetch('/demo/executar-cenario', { method: 'POST' });
+            if (!resp.ok) throw new Error('Erro HTTP ' + resp.status);
+            await this.carregarEstado();
+          } catch (e) {
+            this.alerta = 'Erro ao executar cenário: ' + e.message;
+          } finally {
+            this.carregando = false;
+          }
+        },
+
+        async avancarCiclo() {
+          this.carregando = true;
+          this.alerta = '';
+          try {
+            const resp = await fetch('/demo/avancar-ciclo', { method: 'POST' });
+            const data = await resp.json();
+            if (!resp.ok) {
+              this.alerta = data.detail || ('Erro HTTP ' + resp.status);
+              return;
+            }
+            await this.carregarEstado();
+          } catch (e) {
+            this.alerta = 'Erro ao avançar ciclo: ' + e.message;
+          } finally {
+            this.carregando = false;
+          }
+        },
+
+        sitesFiltrados() {
+          const txt = this.filtroTexto.trim().toLowerCase();
+          return this.sites.filter(s => {
+            if (this.filtroEtapa && s.etapa_esteira !== this.filtroEtapa) return false;
+            if (!txt) return true;
+            return (
+              (s.site_id || '').toLowerCase().includes(txt) ||
+              (s.operadora || '').toLowerCase().includes(txt) ||
+              (s.situacao || '').toLowerCase().includes(txt)
+            );
+          });
+        },
+      };
+    }
+  </script>
+</body>
+</html>

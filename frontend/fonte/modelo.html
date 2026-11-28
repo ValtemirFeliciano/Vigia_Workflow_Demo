@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vigia Workflow Demo · Painel Analítico</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>
+    body { background: #0b1120; color: #e2e8f0; font-family: Inter, system-ui, sans-serif; }
+    .glass { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.16); }
+  </style>
+</head>
+<body class="min-h-screen p-6" x-data="vigiaApp()" x-init="init()">
+  <div class="max-w-7xl mx-auto space-y-6">
+    <!-- Header -->
+    <header class="glass rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-3">
+          <h1 class="text-2xl font-bold tracking-tight text-white">Vigia Workflow Demo</h1>
+          <span x-show="staticMode" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+            Modo Estático Offline
+          </span>
+          <span x-show="!staticMode" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            Modo Servidor Demo
+          </span>
+        </div>
+        <p class="text-sm text-slate-400 mt-1">
+          Esteira em disco de 4 estágios · SQLite WAL · Regras puras em Python
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3" x-show="!staticMode">
+        <button
+          @click="executarCenario()"
+          :disabled="carregando"
+          class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-sm font-semibold transition cursor-pointer">
+          <span x-text="carregando ? 'Executando...' : 'Executar Cenário Demo'"></span>
+        </button>
+        <button
+          @click="avancarCiclo()"
+          :disabled="carregando"
+          class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold transition cursor-pointer">
+          Avançar Ciclo (ELABORAR KIT)
+        </button>
+      </div>
+    </header>
+
+    <!-- Mensagem de erro/aviso -->
+    <div x-show="alerta" class="glass rounded-xl p-3 text-sm text-amber-300 border-amber-500/40" x-text="alerta"></div>
+
+    <!-- Contadores por Pasta -->
+    <section class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <template x-for="etapa in ['01_Entrada', '02_Pendencias', '03_Pronto_para_Envio', '04_Concluidos']" :key="etapa">
+        <div class="glass rounded-2xl p-4">
+          <div class="text-xs font-medium uppercase tracking-wider text-slate-400" x-text="etapa"></div>
+          <div class="text-3xl font-bold text-white mt-2" x-text="contagens[etapa] ?? 0"></div>
+        </div>
+      </template>
+    </section>
+
+    <!-- Filtros -->
+    <section class="glass rounded-2xl p-4 flex flex-wrap items-center gap-3">
+      <input
+        type="text"
+        x-model="filtroTexto"
+        placeholder="Filtrar por Site ID, Operadora ou Situação..."
+        class="flex-1 min-w-[220px] bg-slate-900/80 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500" />
+      <select x-model="filtroEtapa" class="bg-slate-900/80 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+        <option value="">Todas as etapas</option>
+        <option value="01_Entrada">01_Entrada</option>
+        <option value="02_Pendencias">02_Pendencias</option>
+        <option value="03_Pronto_para_Envio">03_Pronto_para_Envio</option>
+        <option value="04_Concluidos">04_Concluidos</option>
+      </select>
+    </section>
+
+    <!-- Tabela da Esteira -->
+    <section class="glass rounded-2xl overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-900/90 text-slate-400 text-xs uppercase">
+            <tr>
+              <th class="px-4 py-3">Site ID</th>
+              <th class="px-4 py-3">ID TowerGrid</th>
+              <th class="px-4 py-3">Operadora</th>
+              <th class="px-4 py-3">Etapa</th>
+              <th class="px-4 py-3">Estágio Portal</th>
+              <th class="px-4 py-3">Situação / Regra</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800">
+            <template x-for="site in sitesFiltrados()" :key="site.site_id + site.operadora">
+              <tr class="hover:bg-slate-800/40">
+                <td class="px-4 py-3 font-semibold text-white" x-text="site.site_id"></td>
+                <td class="px-4 py-3 font-mono text-xs text-slate-300" x-text="site.id_towergrid"></td>
+                <td class="px-4 py-3" x-text="site.operadora"></td>
+                <td class="px-4 py-3">
+                  <span class="px-2 py-0.5 rounded-md text-xs font-medium bg-slate-800 text-sky-300" x-text="site.etapa_esteira"></span>
+                </td>
+                <td class="px-4 py-3 text-xs text-slate-300" x-text="site.estagio_portal"></td>
+                <td class="px-4 py-3 text-slate-300" x-text="site.situacao"></td>
+              </tr>
+            </template>
+            <tr x-show="sitesFiltrados().length === 0">
+              <td colspan="6" class="px-4 py-8 text-center text-slate-500">
+                Nenhum site na esteira. Clique em "Executar Cenário Demo" para iniciar.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Terminal de Logs -->
+    <section class="glass rounded-2xl p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wider">Terminal de Logs</h2>
+        <span class="text-xs text-slate-500" x-text="logs.length + ' eventos'"></span>
+      </div>
+      <div class="bg-slate-950/90 rounded-xl p-3 max-h-64 overflow-y-auto font-mono text-xs space-y-1">
+        <template x-for="l in logs" :key="l.id">
+          <div class="text-slate-300">
+            <span class="text-slate-500" x-text="l.timestamp"></span>
+            <span class="text-sky-400 font-semibold" x-text="'[' + l.origem + ']'"></span>
+            <span x-text="l.mensagem"></span>
+          </div>
+        </template>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /*__BUILD_FLAGS__*/
+    /*__MOCK__*/
+
+    function vigiaApp() {
+      return {
+        staticMode: Boolean(window.VIGIA_STATIC_DEMO),
+        carregando: false,
+        alerta: '',
+        filtroTexto: '',
+        filtroEtapa: '',
+        contagens: { '01_Entrada': 0, '02_Pendencias': 0, '03_Pronto_para_Envio': 0, '04_Concluidos': 0 },
+        sites: [],
+        logs: [],
+
+        async init() {
+          if (this.staticMode && window.VIGIA_STATIC_DATA) {
+            this.contagens = window.VIGIA_STATIC_DATA.contagens || this.contagens;
+            this.sites = window.VIGIA_STATIC_DATA.sites || [];
+            this.logs = window.VIGIA_STATIC_DATA.logs || [];
+            return;
+          }
+          await this.carregarEstado();
+        },
+
+        async carregarEstado() {
+          try {
+            const resp = await fetch('/vigia/estado');
+            const data = await resp.json();
+            this.contagens = data.contagens || this.contagens;
+            this.sites = data.sites || [];
+            this.logs = data.logs || [];
+          } catch (e) {
+            this.alerta = 'Falha ao consultar /vigia/estado.';
+          }
+        },
+
+        async executarCenario() {
+          this.carregando = true;
+          this.alerta = '';
+          try {
+            const resp = await fetch('/demo/executar-cenario', { method: 'POST' });
+            if (!resp.ok) throw new Error('Erro HTTP ' + resp.status);
+            await this.carregarEstado();
+          } catch (e) {
+            this.alerta = 'Erro ao executar cenário: ' + e.message;
+          } finally {
+            this.carregando = false;
+          }
+        },
+
+        async avancarCiclo() {
+          this.carregando = true;
+          this.alerta = '';
+          try {
+            const resp = await fetch('/demo/avancar-ciclo', { method: 'POST' });
+            const data = await resp.json();
+            if (!resp.ok) {
+              this.alerta = data.detail || ('Erro HTTP ' + resp.status);
+              return;
+            }
+            await this.carregarEstado();
+          } catch (e) {
+            this.alerta = 'Erro ao avançar ciclo: ' + e.message;
+          } finally {
+            this.carregando = false;
+          }
+        },
+
+        sitesFiltrados() {
+          const txt = this.filtroTexto.trim().toLowerCase();
+          return this.sites.filter(s => {
+            if (this.filtroEtapa && s.etapa_esteira !== this.filtroEtapa) return false;
+            if (!txt) return true;
+            return (
+              (s.site_id || '').toLowerCase().includes(txt) ||
+              (s.operadora || '').toLowerCase().includes(txt) ||
+              (s.situacao || '').toLowerCase().includes(txt)
+            );
+          });
+        },
+      };
+    }
+  </script>
+</body>
+</html>
