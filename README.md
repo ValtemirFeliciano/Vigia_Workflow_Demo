@@ -110,5 +110,13 @@ pytest -v
 
 ---
 
+## NDD Forge (Componente Dedicado)
+
+O **NDD Forge** também foi criado de forma independente (em **React + TypeScript + ExcelJS**) para extrair dados técnicos de PDFs de engenharia com IA multimodal e gerar planilhas `[NDD]` padronizadas, e posteriormente foi integrado como componente headless dentro da esteira do Vigia via CLI Node.js + cliente Python.
+
+Veja a apresentação completa e o código-fonte dedicado em [`ndd_forge/README.md`](./ndd_forge/README.md).
+
+---
+
 ## Código Original das Integrações (Somente Leitura)
 Os módulos originais de produção (sem credenciais ou IPs) estão preservados apenas para leitura e estudo em `docs/referencia_integracoes/` (`fly_api/`, `docusign_api/`, `sytex/`) e não são importados em tempo de execução.
